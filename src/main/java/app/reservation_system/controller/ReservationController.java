@@ -58,19 +58,15 @@ public class ReservationController {
         return ResponseEntity.ok(updated);
     }
 
-    @DeleteMapping("/{id}")
+    @PostMapping("/{id}/cancel")
     public ResponseEntity<Void> cancelReservation(
             @PathVariable Long id
     ) {
        log.info("Called method cancelReservation: id={}", id);
 
-       try {
-           reservationService.cancelReservation(id);
+        reservationService.cancelReservation(id);
 
-           return ResponseEntity.ok().build();
-       } catch (NoSuchElementException e) {
-           return ResponseEntity.status(404).build();
-       }
+        return ResponseEntity.ok().build();
     }
 
     @PostMapping("/{id}/approve")
@@ -78,10 +74,6 @@ public class ReservationController {
             @PathVariable Long id
     ) {
         log.info("Called method approveReservation: id={}", id);
-        try {
-            return ResponseEntity.ok(reservationService.approveReservation(id));
-        } catch (IllegalStateException e) {
-            return ResponseEntity.status(HttpStatus.CONFLICT).build();
-        }
+        return ResponseEntity.ok(reservationService.approveReservation(id));
     }
 }
