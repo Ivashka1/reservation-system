@@ -59,13 +59,13 @@ public class ReservationController {
     }
 
     @DeleteMapping("/{id}")
-    public ResponseEntity<Void> deleteReservation(
+    public ResponseEntity<Void> cancelReservation(
             @PathVariable Long id
     ) {
-       log.info("Called method deleteReservation: id={}", id);
+       log.info("Called method cancelReservation: id={}", id);
 
        try {
-           reservationService.deleteReservation(id);
+           reservationService.cancelReservation(id);
 
            return ResponseEntity.ok().build();
        } catch (NoSuchElementException e) {

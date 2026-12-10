@@ -1,67 +1,42 @@
 package app.reservation_system.service;
 
+import app.reservation_system.controller.ReservationController;
+import app.reservation_system.entity.ReservationEntity;
 import app.reservation_system.model.Reservation;
 import app.reservation_system.model.ReservationStatus;
+import app.reservation_system.repository.ReservationRepository;
+import jakarta.persistence.EntityNotFoundException;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 
-import java.util.*;
-import java.util.concurrent.atomic.AtomicLong;
+import java.util.List;
+import java.util.NoSuchElementException;
+
 
 @Service
 public class ReservationService {
 
-    private final Map<Long, Reservation> reservations;
-    private final AtomicLong idCounter;
+    private static final Logger log = LoggerFactory.getLogger(ReservationService.class);
 
-    public ReservationService() {
-        this.reservations = new HashMap<>();
-        this.idCounter = new AtomicLong();
-    }
+    private final ReservationRepository repository;
 
-    public synchronized Reservation updateReservation(Long id, Reservation reservationToUpdate) {
-        if (!reservations.containsKey(id)) {
-            throw new NoSuchElementException("Element with id %d doesn't exist %n".formatted(id));
-        }
-
-        Reservation reservation = reservations.get(id);
-
-        if (reservation.status() != ReservationStatus.PENDING) {
-            throw new IllegalArgumentException("Cannot modify reservation with id %d".formatted(id));
-        }
-
-        var updatedReservation = new Reservation(
-                reservation.id(),
-                reservationToUpdate.userId(),
-                reservationToUpdate.roomId(),
-                reservationToUpdate.startDate(),
-                reservationToUpdate.endDate(),
-                ReservationStatus.PENDING
-        );
-
-        reservations.put(reservation.id(), updatedReservation);
-
-        return updatedReservation;
-    }
-
-    public synchronized void deleteReservation(Long id) {
-        if (!reservations.containsKey(id)) {
-            throw new NoSuchElementException("Element with id %d doesn't exist %n".formatted(id));
-        }
-
-        reservations.remove(id);
-    }
-
-    public synchronized Reservation getReservationById(Long id) {
-        Reservation reservation = reservations.get(id);
-        if (reservation == null) {
-            throw new NoSuchElementException("Element with such id wasn't found");
-        }
-
-        return reservation;
+    public ReservationService(ReservationRepository repository) {
+        this.repository = repository;
     }
 
     public synchronized List<Reservation> findAllReservations() {
-        return reservations.values().stream().toList();
+        List<ReservationEntity> allReservationEntities = repository.findAll();
+
+        return allReservationEntities.stream()
+                .map(this::toDomainReservation).toList();
+    }
+
+    public synchronized Reservation getReservationById(Long id) {
+        ReservationEntity reservationEntity = repository.findById(id)
+                .orElseThrow(() -> new NoSuchElementException("Element with such id wasn't found"));
+
+        return toDomainReservation(reservationEntity);
     }
 
     public synchronized Reservation createReservation(Reservation reservationToCreate) {
@@ -73,8 +48,8 @@ public class ReservationService {
             throw new IllegalArgumentException("Status should be empty");
         }
 
-        var newReservation = new Reservation(
-                idCounter.incrementAndGet(),
+        var entityToSave = new ReservationEntity(
+                null,
                 reservationToCreate.userId(),
                 reservationToCreate.roomId(),
                 reservationToCreate.startDate(),
@@ -82,48 +57,75 @@ public class ReservationService {
                 ReservationStatus.PENDING
         );
 
-        reservations.put(newReservation.id(), newReservation);
+        ReservationEntity savedEntity = repository.save(entityToSave);
 
-        return newReservation;
+        return toDomainReservation(savedEntity);
+    }
+
+    public synchronized Reservation updateReservation(Long id, Reservation reservationToUpdate) {
+        ReservationEntity reservationEntity = repository.findById(id)
+                .orElseThrow(() -> new EntityNotFoundException("Entity with id %d doesn't exist %n".formatted(id)));
+
+        if (reservationEntity.getStatus() != ReservationStatus.PENDING) {
+            throw new IllegalArgumentException("Cannot modify reservation with id %d".formatted(id));
+        }
+
+        var updatedReservation = new ReservationEntity(
+                reservationEntity.getId(),
+                reservationToUpdate.userId(),
+                reservationToUpdate.roomId(),
+                reservationToUpdate.startDate(),
+                reservationToUpdate.endDate(),
+                ReservationStatus.PENDING
+        );
+
+        ReservationEntity savedEntity = repository.save(updatedReservation);
+
+        return toDomainReservation(savedEntity);
+    }
+
+    public synchronized void cancelReservation(Long id) {
+        if (!repository.existsById(id)) {
+            throw new NoSuchElementException("Element with id %d doesn't exist %n".formatted(id));
+        }
+
+        repository.setStatus(id, ReservationStatus.CANCELLED);
+
+        log.info("Successfully cancelled reservation: id={}", id);
     }
 
     public synchronized Reservation approveReservation(Long id) {
-        if (!reservations.containsKey(id)) {
-            throw new NoSuchElementException("Element with such id wasn't found");
+        ReservationEntity reservationEntity = repository.findById(id)
+                .orElseThrow(() -> new EntityNotFoundException("Entity with id %d doesn't exist %n".formatted(id)));
+
+        if (reservationEntity.getStatus() != ReservationStatus.PENDING) {
+            throw new IllegalArgumentException("Cannot approve reservation. status=%s"
+                    .formatted(reservationEntity.getStatus()));
         }
 
-        var reservation = reservations.get(id);
-
-        if (reservation.status() != ReservationStatus.PENDING) {
-            throw new IllegalArgumentException("Cannot approve reservation. status=%s".formatted(reservation.status()));
-        }
-
-        boolean hasConflict = hasReservationConflict(reservation);
+        boolean hasConflict = repository.hasOverlappingReservation(
+                reservationEntity.getRoomId(),
+                ReservationStatus.APPROVED,
+                reservationEntity.getStartDate(),
+                reservationEntity.getEndDate()
+        );
 
         if (hasConflict) {
             throw new IllegalStateException("Cannot approve reservation because of conflict");
         }
 
-        var approvedReservation = new Reservation(
-                reservation.id(),
-                reservation.userId(),
-                reservation.roomId(),
-                reservation.startDate(),
-                reservation.endDate(),
-                ReservationStatus.APPROVED
-        );
-
-
-        reservations.put(approvedReservation.id(), approvedReservation);
-
-        return approvedReservation;
+        reservationEntity.setStatus(ReservationStatus.APPROVED);
+        return toDomainReservation(repository.save(reservationEntity));
     }
 
-    private boolean hasReservationConflict(Reservation reservation) {
-        return reservations.values().stream()
-                .filter(existing -> existing.status() == ReservationStatus.APPROVED)
-                .filter(existing -> Objects.equals(existing.roomId(), reservation.roomId()))
-                .anyMatch(existing -> reservation.startDate().isBefore(existing.endDate())
-                        && existing.startDate().isBefore(reservation.endDate()));
+    private Reservation toDomainReservation(ReservationEntity reservationEntity) {
+        return new Reservation(
+                reservationEntity.getId(),
+                reservationEntity.getUserId(),
+                reservationEntity.getRoomId(),
+                reservationEntity.getStartDate(),
+                reservationEntity.getEndDate(),
+                reservationEntity.getStatus()
+        );
     }
 }
