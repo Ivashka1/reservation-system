@@ -1,12 +1,12 @@
 package app.reservation_system.exception;
 
 import app.reservation_system.model.ErrorResponseDto;
-import app.reservation_system.service.ReservationService;
 import jakarta.persistence.EntityNotFoundException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ControllerAdvice;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 
@@ -36,10 +36,11 @@ public class GlobalExceptionHandler {
 
     @ExceptionHandler(exception = {
             IllegalArgumentException.class,
-            IllegalStateException.class
+            IllegalStateException.class,
+            MethodArgumentNotValidException.class
     })
     public ResponseEntity<ErrorResponseDto> handleBadRequest(
-            IllegalArgumentException e
+            Exception e
     ) {
         log.error("Handle BadRequest", e);
 

@@ -1,16 +1,15 @@
 package app.reservation_system.controller;
 
 import app.reservation_system.model.Reservation;
-import app.reservation_system.model.ReservationStatus;
+import app.reservation_system.model.ReservationSearchFilter;
 import app.reservation_system.service.ReservationService;
+import jakarta.validation.Valid;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
-import java.util.NoSuchElementException;
 
 @RestController
 @RequestMapping("/reservation")
@@ -32,14 +31,27 @@ public class ReservationController {
     }
 
     @GetMapping
-    public ResponseEntity<List<Reservation>> getAllReservations() {
-        log.info("Called method getAllReservations");
-        return  ResponseEntity.ok(reservationService.findAllReservations());
+    public ResponseEntity<List<Reservation>> searchAllByFilter(
+            @RequestParam(name = "roomId", required = false) Long roomId,
+            @RequestParam(name = "userId", required = false) Long userId,
+            @RequestParam(name = "pageSize", required = false) Integer pageSize,
+            @RequestParam(name = "pageNumber", required = false) Integer pageNumber
+    ) {
+        log.info("Called method searchAllByFilter");
+
+        var filters = new ReservationSearchFilter(
+                roomId,
+                userId,
+                pageSize,
+                pageNumber
+        );
+
+        return  ResponseEntity.ok(reservationService.searchAllByFilter(filters));
     }
 
     @PostMapping
     public ResponseEntity<Reservation> createReservation(
-            @RequestBody Reservation reservationToCreate
+            @RequestBody @Valid Reservation reservationToCreate
     ) {
         log.info("Called method createReservation");
         return ResponseEntity.status(201)
@@ -50,7 +62,7 @@ public class ReservationController {
     @PutMapping("/{id}")
     public ResponseEntity<Reservation> updateReservation(
             @PathVariable Long id,
-            @RequestBody Reservation reservationToUpdate
+            @RequestBody @Valid Reservation reservationToUpdate
     ) {
         log.info("Called method updateReservation: id={}, reservationToUpdate={}", id, reservationToUpdate);
 
